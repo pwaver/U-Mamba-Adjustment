@@ -337,3 +337,75 @@ aws ecr describe-repositories --region us-east-1 --output table
 # 4. Launch a g5.xlarge (see Section 4 for full launch options)
 #    and follow Section 5 to pull the image and start Mamba3 training.
 ```
+
+## 12. Multi-model queue: Dataset440 (Revised annotations, 2D, low-dose augmentation)
+
+Four models, trained one after another on the single A10G by `scripts/train_queue.sh`, each in its own container:
+
+| Model | Trainer | Plans |
+|---|---|---|
+| Mamba-Bot (Mamba2) | `nnUNetTrainerUMambaBot3_LowDoseContrastSim` | `nnUNetPlans` |
+| ResEnc U-Net | `nnUNetTrainer_LowDoseContrastSim` | `nnUNetResEncUNetPlans` |
+| UxLSTM-Bot | `nnUNetTrainerUxLSTMBot_LowDose` | `nnUNetPlans` |
+| UNETR | `nnUNetTrainerUNETR_LowDoseContrastSim` | `nnUNetPlans` |
+
+All four use the same augmentation: standard nnU-Net DA, followed 30% of the time by contrast reduction + Poisson + Gaussian noise.
+
+### 12a. Build the dataset (Mac, X10Pro attached)
+
+```bash
+S=/Volumes/X10Pro/AWIBuffer/Angiostore
+python umamba/nnunetv2/BB-explore/prepare_data_for_nnunetv2.py \
+    --images $S/WebknossosAngiogramsRevisedUInt8List.h5 \
+    --annotations $S/WebknossosAnnotationsRevisedUnitized-5-Bitfield.h5 \
+    --out-root $S/nnUNet_raw --dataset-id 440 --dataset-name AngiographyRevised
+# Series whose image/annotation frame counts differ are skipped and listed.
+tar -C $S/nnUNet_raw -cf $S/Dataset440_AngiographyRevised.tar Dataset440_AngiographyRevised
+aws s3 cp $S/Dataset440_AngiographyRevised.tar s3://angiowave-nnunet-datasets/Dataset440/
+```
+
+### 12b. Build the image on the instance (if ECR has no image yet — see §11)
+
+The Mac cannot compile the CUDA kernels, so build on the g5 itself (~30–60 min), then push so later instances can pull:
+
+```bash
+git clone <repo> ~/U-Mamba-Adjustment && cd ~/U-Mamba-Adjustment && git checkout train-440-lowdose
+TORCH_CUDA_ARCH_LIST="8.6" IMAGE_TAG="umamba-ts:g5" bash scripts/docker-build.sh
+bash scripts/docker-push-ecr.sh     # optional, needs ECR push rights on the instance role
+```
+
+If you change only Python code later, rebuild — the layer cache makes it quick.
+
+### 12c. Smoke test, then the full queue (on the instance)
+
+```bash
+cd ~/U-Mamba-Adjustment
+export DATA_S3_URI=s3://angiowave-nnunet-datasets/Dataset440/Dataset440_AngiographyRevised.tar
+export RESULTS_S3_URI=s3://angiowave-nnunet-datasets/results/
+
+# ~10 min per model: downloads data, preprocesses both plans, runs each trainer briefly.
+# Check: "low dose simulation" line in each log, loss falling, `nvidia-smi` utilisation high.
+SMOKE_SECONDS=600 bash scripts/train_queue.sh
+
+# Full run (~6–10 days total). Smoke runs leave no checkpoint (nnU-Net saves every 50 epochs), so this starts fresh.
+SHUTDOWN_WHEN_DONE=1 nohup bash scripts/train_queue.sh > ~/nnunet/queue.log 2>&1 &
+tail -f ~/nnunet/queue.log
+docker logs -f $(docker ps -q | head -1)     # live training log of the current model
+```
+
+If the instance is stopped or rebooted, run the same command again; finished models are skipped and the
+interrupted one resumes from `checkpoint_latest.pth` (saved every 50 epochs, so up to 50 epochs may be repeated).
+
+GPU starved (utilisation well under ~70% with 4 vCPUs)? Stop the instance, change its type to
+`g5.2xlarge` (same A10G, 8 vCPU), start it, and re-run with `N_PROC_DA=8`.
+
+**ResEnc plans:** in this nnU-Net version `nnUNetv2_plan_and_preprocess -pl ResEncUNetPlanner` writes to
+`nnUNetPlans` unless `-overwrite_plans_name nnUNetResEncUNetPlans` is given — that would overwrite the
+default plans used by the other three models. `train_queue.sh` always passes it.
+
+### 12d. Collect results
+
+```bash
+aws s3 sync s3://angiowave-nnunet-datasets/results/Dataset440_AngiographyRevised/ \
+    ~/Angiostore/nnUNet_results/Dataset440_AngiographyRevised/
+```

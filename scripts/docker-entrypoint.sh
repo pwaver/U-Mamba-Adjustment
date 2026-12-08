@@ -33,11 +33,30 @@ print(f"[entrypoint] torch {torch.__version__}  cuda_available={torch.cuda.is_av
 PY
 
 # ── Optional: pull the raw dataset from S3 ───────────────────────────────
-# Set DATA_S3_URI at `docker run` time to enable, e.g.:
-#   -e DATA_S3_URI=s3://angiowave-nnunet-datasets/Dataset430/
+# Set DATA_S3_URI at `docker run` time to enable. Two forms:
+#   folder:  -e DATA_S3_URI=s3://angiowave-nnunet-datasets/Dataset430/ \
+#            -e DATASET_DIR=Dataset430_Angiography3d        (synced into $nnUNet_raw/$DATASET_DIR)
+#   tarball: -e DATA_S3_URI=s3://angiowave-nnunet-datasets/Dataset440/Dataset440_AngiographyRevised.tar
+#            (extracted into $nnUNet_raw; skipped if $nnUNet_raw/<tar basename> already exists)
 if [ -n "${DATA_S3_URI:-}" ]; then
-    log "Syncing dataset from ${DATA_S3_URI} -> ${nnUNet_raw}/Dataset430_Angiography3d/"
-    aws s3 sync "${DATA_S3_URI}" "${nnUNet_raw}/Dataset430_Angiography3d/" --no-progress
+    case "$DATA_S3_URI" in
+        *.tar|*.tar.gz|*.tgz)
+            tar_name="$(basename "$DATA_S3_URI")"
+            ds_name="${tar_name%%.t*}"
+            if [ -d "${nnUNet_raw}/${ds_name}" ]; then
+                log "${nnUNet_raw}/${ds_name} already present, skipping download"
+            else
+                log "Downloading ${DATA_S3_URI} and extracting into ${nnUNet_raw}/"
+                aws s3 cp "$DATA_S3_URI" - --no-progress | tar -x -C "$nnUNet_raw" \
+                    $( [[ "$tar_name" == *gz ]] && echo -z )
+            fi
+            ;;
+        *)
+            ds_dir="${DATASET_DIR:-Dataset430_Angiography3d}"
+            log "Syncing dataset from ${DATA_S3_URI} -> ${nnUNet_raw}/${ds_dir}/"
+            aws s3 sync "${DATA_S3_URI}" "${nnUNet_raw}/${ds_dir}/" --no-progress
+            ;;
+    esac
 fi
 
 # ── Optional: background results-to-S3 sync loop ─────────────────────────

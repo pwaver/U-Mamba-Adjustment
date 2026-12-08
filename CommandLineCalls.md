@@ -31,3 +31,15 @@ nnUNetv2_train 332 2d all -tr nnUNetTrainerUMambaTSEnc_LowDoseContrastSim
 ---
 
 *Replace `332` with the dataset ID and `2d` with the configuration as needed.*
+
+## Dataset440 (Revised annotations) — low-dose queue (see docker-deployment.md §12)
+
+```bash
+nnUNetv2_plan_and_preprocess -d 440 -c 2d -np 4 --verify_dataset_integrity
+nnUNetv2_plan_and_preprocess -d 440 -c 2d -np 4 -pl ResEncUNetPlanner -overwrite_plans_name nnUNetResEncUNetPlans
+
+nnUNetv2_train 440 2d all -tr nnUNetTrainerUMambaBot3_LowDoseContrastSim
+nnUNetv2_train 440 2d all -tr nnUNetTrainer_LowDoseContrastSim -p nnUNetResEncUNetPlans
+nnUNetv2_train 440 2d all -tr nnUNetTrainerUxLSTMBot_LowDose
+nnUNetv2_train 440 2d all -tr nnUNetTrainerUNETR_LowDoseContrastSim
+```
