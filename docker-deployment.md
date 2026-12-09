@@ -360,7 +360,8 @@ python umamba/nnunetv2/BB-explore/prepare_data_for_nnunetv2.py \
     --annotations $S/WebknossosAnnotationsRevisedUnitized-5-Bitfield.h5 \
     --out-root $S/nnUNet_raw --dataset-id 440 --dataset-name AngiographyRevised
 # Series whose image/annotation frame counts differ are skipped and listed.
-tar -C $S/nnUNet_raw -cf $S/Dataset440_AngiographyRevised.tar Dataset440_AngiographyRevised
+# COPYFILE_DISABLE + --no-mac-metadata: no AppleDouble ._* files (nnU-Net would count them as cases)
+COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -C $S/nnUNet_raw -cf $S/Dataset440_AngiographyRevised.tar Dataset440_AngiographyRevised
 aws s3 cp $S/Dataset440_AngiographyRevised.tar s3://angiowave-nnunet-datasets/Dataset440/
 ```
 

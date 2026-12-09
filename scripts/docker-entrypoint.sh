@@ -49,6 +49,8 @@ if [ -n "${DATA_S3_URI:-}" ]; then
                 log "Downloading ${DATA_S3_URI} and extracting into ${nnUNet_raw}/"
                 aws s3 cp "$DATA_S3_URI" - --no-progress | tar -x -C "$nnUNet_raw" \
                     $( [[ "$tar_name" == *gz ]] && echo -z )
+                # macOS tar adds AppleDouble "._*" files; nnU-Net would count them as cases
+                find "$nnUNet_raw/${ds_name}" -name '._*' -delete
             fi
             ;;
         *)

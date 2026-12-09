@@ -64,6 +64,8 @@ if [ -z "$(dataset_dir "$RAW")" ]; then
     aws s3 cp "$DATA_S3_URI" - --no-progress | tar -x -C "$RAW" || { echo "ERROR: download failed" >&2; exit 1; }
 fi
 DS="$(dataset_dir "$RAW")"
+# macOS tar adds AppleDouble "._*" files; nnU-Net would count them as extra cases.
+find "$RAW/$DS" -name '._*' -delete
 log "Dataset: $DS   config: $CONFIG   fold: $FOLD   image: $IMAGE"
 
 # ── 2. Plans / preprocessing (once per plans identifier) ─────────────────

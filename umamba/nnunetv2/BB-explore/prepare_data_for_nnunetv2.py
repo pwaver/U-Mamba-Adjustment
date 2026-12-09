@@ -135,9 +135,24 @@ def main() -> int:
     n_lab = len(list(labels_dir.glob("*.png")))
     assert n_img == 5 * len(case_index), f"{n_img} image PNGs for {len(case_index)} cases"
     assert n_lab == len(case_index), f"{n_lab} label PNGs for {len(case_index)} cases"
+    # Every PNG must be complete (PNG signature + IEND trailer). An empty label file written
+    # to the external drive once slipped through a sampled check and broke preprocessing.
+    bad = []
+    for png in list(images_dir.glob("*.png")) + list(labels_dir.glob("*.png")):
+        with open(png, "rb") as fh:
+            head = fh.read(8)
+            try:
+                fh.seek(-12, 2)
+                tail = fh.read()
+            except OSError:
+                tail = b""
+        if head != b"\x89PNG\r\n\x1a\n" or tail[4:8] != b"IEND":
+            bad.append(png.name)
+    assert not bad, f"{len(bad)} incomplete PNG(s), e.g. {bad[:5]} - re-run with --overwrite"
     rng = random.Random(0)
-    for case, _, _ in rng.sample(case_index, min(50, len(case_index))):
+    for case, _, _ in rng.sample(case_index, min(200, len(case_index))):
         lab = cv2.imread(str(labels_dir / f"Angios_{case:05d}.png"), cv2.IMREAD_UNCHANGED)
+        assert lab is not None, f"case {case}: label unreadable"
         assert set(np.unique(lab).tolist()) <= {0, 1, 2}, f"case {case}: labels {np.unique(lab)}"
     print(f"\nWrote {len(case_index)} cases to {out_dir} ({n_img} image PNGs, {n_lab} label PNGs). Checks passed.")
     return 0
